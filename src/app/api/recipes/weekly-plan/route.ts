@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { wantsHeartbeat, withHeartbeat } from '@/lib/heartbeatResponse';
 import { ThinkingLevel } from '@google/genai';
 import {
   ai,
@@ -103,6 +104,11 @@ function computeDailyTargets(profile: RecipeProfile | null | undefined) {
 }
 
 export async function POST(req: Request) {
+  // 生成中も定期的にpingを流し、長時間無音の通信が途中で切れるのを防ぐ
+  return wantsHeartbeat(req) ? withHeartbeat(handleGeneration(req)) : handleGeneration(req);
+}
+
+async function handleGeneration(req: Request): Promise<Response> {
   const startedAt = Date.now();
   let aiDurationMs = 0;
   let validationAttempts = 0;

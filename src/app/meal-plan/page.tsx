@@ -34,6 +34,7 @@ import {
 import { usePremium } from "@/lib/premium/PremiumContext";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { useGenerationRequest } from "@/lib/useGenerationRequest";
+import { fetchJsonWithHeartbeat, isTimeoutError } from "@/lib/heartbeatFetch";
 import { generationCopy } from "@/lib/i18n/generation";
 import { recipeServings, scaleIngredientAmount } from "@/lib/servingScale";
 import type { RecipeConsiderations } from "@/lib/recipeConsiderations";
@@ -164,6 +165,12 @@ export default function MealPlanPage() {
     components?: { course: string; title: string; genre?: string | null }[];
   };
 
+  type WeeklyPlanApiResponse = {
+    error?: string;
+    plan?: ApiPlanItem[];
+    weeklyTargets?: { calories: number; protein_g: number; fat_g: number; carbs_g: number } | null;
+  };
+
   const mapPlanItem = (r: ApiPlanItem): WeeklyPlanEntry => ({
     date: r.date,
     mealSlot: r.meal_slot,
@@ -211,13 +218,13 @@ export default function MealPlanPage() {
     setGenerating(true);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/recipes/weekly-plan", {
+      const res = await fetchJsonWithHeartbeat<WeeklyPlanApiResponse>("/api/recipes/weekly-plan", {
         signal: request.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildPayload(slots)),
       });
-      const data = await res.json();
+      const data = res.data;
       request.signal.throwIfAborted();
       if (!res.ok) throw new Error(data.error || t.mealPlan.errorGenerateFailed);
 
@@ -230,7 +237,7 @@ export default function MealPlanPage() {
       loadData();
       showToast(t.mealPlan.generatedToast(entries.length));
     } catch (err: unknown) {
-      if (request.signal.reason?.name !== 'AbortError') setErrorMsg(request.signal.reason?.name === 'TimeoutError'
+      if (request.signal.reason?.name !== 'AbortError') setErrorMsg(isTimeoutError(request.signal.reason) || isTimeoutError(err)
         ? generationCopy[language].timeout : err instanceof Error ? err.message : t.mealPlan.errorGeneric);
     } finally {
       request.dispose();
@@ -250,13 +257,13 @@ export default function MealPlanPage() {
     setRegeneratingKey(key);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/recipes/weekly-plan", {
+      const res = await fetchJsonWithHeartbeat<WeeklyPlanApiResponse>("/api/recipes/weekly-plan", {
         signal: request.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildPayload([{ date, mealSlot }])),
       });
-      const data = await res.json();
+      const data = res.data;
       request.signal.throwIfAborted();
       if (!res.ok) throw new Error(data.error || t.mealPlan.errorRegenFailed);
       const r = (data.plan || [])[0];
@@ -268,7 +275,7 @@ export default function MealPlanPage() {
       loadData();
       showToast(t.mealPlan.regeneratedToast);
     } catch (err: unknown) {
-      if (request.signal.reason?.name !== 'AbortError') showToast(request.signal.reason?.name === 'TimeoutError'
+      if (request.signal.reason?.name !== 'AbortError') showToast(isTimeoutError(request.signal.reason) || isTimeoutError(err)
         ? generationCopy[language].timeout : err instanceof Error ? err.message : t.mealPlan.errorRegenFailed);
     } finally {
       request.dispose();
