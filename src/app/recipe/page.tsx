@@ -51,6 +51,7 @@ import {
 import { createRecipeGenerationRequestKey } from "@/lib/recipeCache";
 import { getCookingTipCategory, type CookingTipCategory } from "@/lib/cookingTips";
 import { useGenerationRequest } from "@/lib/useGenerationRequest";
+import { fetchJsonWithHeartbeat, isTimeoutError } from "@/lib/heartbeatFetch";
 import { generationCopy } from "@/lib/i18n/generation";
 import { usePremium } from "@/lib/premium/PremiumContext";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
@@ -119,6 +120,13 @@ const TIP_CATEGORY_COLORS: Record<CookingTipCategory, string> = {
 const stripLeadingEmoji = (value: string) => value
   .replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D\s]+/gu, '')
   .trim();
+
+type RecipeApiResponse = {
+  error?: unknown;
+  feasibility?: { feasible?: boolean; reason?: string; missingKeyIngredients?: string[] };
+  recipes?: Recipe[];
+  cooking_tips?: CookingTip[];
+};
 
 export default function RecipePage() {
   const { t, language } = useLanguage();
@@ -379,14 +387,14 @@ export default function RecipePage() {
     setResultOrigin(null);
 
     try {
-      const res = await fetch("/api/recipes", {
+      const res = await fetchJsonWithHeartbeat<RecipeApiResponse>("/api/recipes", {
         signal: request.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = res.data;
       request.signal.throwIfAborted();
       if (!res.ok) {
         // API内部の例外文が別言語でも、そのままUIへ漏らさず現在の表示言語で案内する。
@@ -473,7 +481,7 @@ export default function RecipePage() {
       setLocalCachedRecipeGeneration(generationSnapshot);
     } catch (err: unknown) {
       console.error(err);
-      if (request.signal.reason?.name !== 'AbortError') setErrorMsg(request.signal.reason?.name === 'TimeoutError'
+      if (request.signal.reason?.name !== 'AbortError') setErrorMsg(isTimeoutError(request.signal.reason) || isTimeoutError(err)
         ? generationCopy[language].timeout : err instanceof Error ? err.message : t.recipe.errorGeneric);
     } finally {
       request.dispose();
