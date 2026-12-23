@@ -4,26 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Flame, Leaf } from "lucide-react";
 import { getChefLevelProgress, getLocalUserStats, UserStats } from "@/lib/storage";
 import { buildIngredientCollection } from "@/lib/ingredientCollection";
+import { getChefBadgeUrl } from "@/lib/chefBadges";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { usePremium } from "@/lib/premium/PremiumContext";
 import styles from "./ChefProfileBadge.module.css";
-
-// ブリガード・ド・キュイジーヌ(伝統的なフランス料理の厨房組織)にちなんだ
-// ランク別バッジイラスト(public/ranks/)をレベルごとに表示する。
-// chef_levelはstorage.tsのsqrt式で1〜10にクランプされているため、段階も10段。
-// ランク名自体はi18n辞書(chefRanks)側で管理する。
-const CHEF_BADGES = [
-  { level: 1, badge: "commis" },
-  { level: 2, badge: "premier_commis" },
-  { level: 3, badge: "garde_manger" },
-  { level: 4, badge: "poissonnier" },
-  { level: 5, badge: "rotisseur" },
-  { level: 6, badge: "saucier" },
-  { level: 7, badge: "aboyer" },
-  { level: 8, badge: "sous_chef" },
-  { level: 9, badge: "chef_de_cuisine" },
-  { level: 10, badge: "chef_executif" },
-];
 
 // getLocalUserStats()をuseStateの初期値に直接渡すと、SSR時(window無し→
 // デフォルト値)とクライアント初回レンダー時(window有り→実際のlocalStorage値)
@@ -59,8 +43,7 @@ export default function ChefProfileBadge() {
     };
   }, []);
 
-  const currentBadge = CHEF_BADGES.slice().reverse().find((r) => stats.chef_level >= r.level) || CHEF_BADGES[0];
-  const rankName = t.chefRanks[currentBadge.level - 1];
+  const rankName = t.chefRanks[Math.min(t.chefRanks.length, Math.max(1, stats.chef_level)) - 1];
   const levelProgress = getChefLevelProgress(stats.total_cooked);
   const progressRange = levelProgress.nextThreshold === null
     ? 1
@@ -80,7 +63,7 @@ export default function ChefProfileBadge() {
     <div className={`${styles.badgeContainer} ${isPremium ? styles.badgePremium : ''}`}>
       <div className={styles.rankPill}>
         <img
-          src={`/ranks/${currentBadge.badge}.png`}
+          src={getChefBadgeUrl(stats.chef_level)}
           alt=""
           className={styles.rankIcon}
           width={36}

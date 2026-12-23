@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenWakeLock } from "@/lib/useScreenWakeLock";
 import { motion, AnimatePresence } from "framer-motion";
-import confetti from "canvas-confetti";
 import {
   X,
   ChevronLeft,
   ChevronRight,
   Flame,
-  Timer as TimerIcon,
   Check,
   Play,
   Pause,
@@ -20,6 +18,11 @@ import {
 import CookedModal from "./CookedModal";
 import IngredientIcon from "./IngredientIcon";
 import UiIcon from "./UiIcon";
+import DishReveal from "./kitchen/DishReveal";
+import KitchenScene from "./kitchen/KitchenScene";
+import TimerDock, { formatClock } from "./kitchen/TimerDock";
+import { findStepIngredients, readStepScene } from "@/lib/cookingScene";
+import { useKitchenTimers } from "@/lib/useKitchenTimers";
 import styles from "./CookingSession.module.css";
 import CookingHelp from "./CookingHelp";
 import { cookingHelpCopy } from "@/lib/i18n/cookingHelp";
@@ -85,12 +88,6 @@ function parseStepMeta(step: string): StepMeta {
   return { seconds, heat: heatMatch ? heatMatch[0] : null };
 }
 
-function formatClock(totalSeconds: number) {
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
 export default function CookingSession({
   title,
   steps,
@@ -105,9 +102,8 @@ export default function CookingSession({
   const [showHelp, setShowHelp] = useState(false);
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
-  const [timerRemaining, setTimerRemaining] = useState<number | null>(null);
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerStepIndex, setTimerStepIndex] = useState(index);
+  const [direction, setDirection] = useState(1);
+  const kitchenTimers = useKitchenTimers();
   const [stepImages, setStepImages] = useState<Record<number, string>>({});
   const [imageLoading, setImageLoading] = useState<Record<number, boolean>>({});
   const [imageErrors, setImageErrors] = useState<Record<number, string>>({});
@@ -138,24 +134,15 @@ export default function CookingSession({
     });
   }, [index]);
 
-  // Reset the per-step timer whenever the step changes (adjusting state during
-  // render, per React's guidance, instead of an effect that would cascade a render)
-  if (timerStepIndex !== index) {
-    setTimerStepIndex(index);
-    setTimerRunning(false);
-    setTimerRemaining(metas[index]?.seconds ?? null);
-  }
+  const scenes = useMemo(() => steps.map(readStepScene), [steps]);
+  const stepIngredients = useMemo(() => findStepIngredients(steps[index] || "", ingredients || []), [steps, index, ingredients]);
+  const stepTimer = kitchenTimers.timers.find((timer) => timer.step === index);
 
   const goNext = useCallback(() => {
+    setDirection(1);
     setIndex((prev) => {
       if (prev >= total - 1) {
         setFinished(true);
-        confetti({
-          particleCount: 150,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ["#ff6f91", "#20b2aa", "#fbbf24"],
-        });
         return prev;
       }
       return prev + 1;
@@ -163,12 +150,14 @@ export default function CookingSession({
   }, [total]);
 
   const goPrev = useCallback(() => {
+    setDirection(-1);
     setIndex((prev) => Math.max(0, prev - 1));
   }, []);
 
   const goTo = useCallback(
     (i: number) => {
       setFinished(false);
+      setDirection(1);
       setIndex(i);
     },
     []
@@ -234,25 +223,6 @@ export default function CookingSession({
     return () => window.removeEventListener("keydown", handler);
   }, [goNext, goPrev, onClose, showHelp, showIngredients, showCookedModal]);
 
-  // Timer countdown
-  useEffect(() => {
-    if (!timerRunning || timerRemaining === null || timerRemaining <= 0) return;
-    const t = setTimeout(() => {
-      setTimerRemaining((s) => {
-        if (s === null) return s;
-        const next = s - 1;
-        if (next <= 0) {
-          setTimerRunning(false);
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-            navigator.vibrate([200, 100, 200]);
-          }
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearTimeout(t);
-  }, [timerRunning, timerRemaining]);
-
   const handleTapZone = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target.closest(`.${styles.noTap}`)) return;
@@ -268,7 +238,8 @@ export default function CookingSession({
   const currentMeta = metas[index];
 
   return (
-    <div className={styles.overlay}>
+    // タイマーの列が増えたぶん台所を縮め、操作ボタンが隠れないようにする
+    <div className={styles.overlay} style={kitchenTimers.timers.length > 0 ? { "--scene-zoom": 0.74 } as React.CSSProperties : undefined}>
       <div className={styles.header}>
         <div className={styles.headerText}>
           <div className={styles.headerTitle}>{title}</div>
@@ -365,7 +336,7 @@ export default function CookingSession({
       <div className={styles.stage}>
         {finished ? (
             <div key="finished" className={styles.finishedCard}>
-              <img src="/mascot/bear_serving.png" alt="" width={132} height={132} className={styles.finishedBear} />
+              <DishReveal title={title} genre={completionRecipe?.genre} />
               <h2>{t.cookingSession.completeTitle}</h2>
               <p>{t.cookingSession.completeMessage}</p>
               <button
@@ -385,32 +356,12 @@ export default function CookingSession({
               className={styles.stepCard}
               onClick={handleTapZone}
             >
-              <div className={styles.stepBody}>
+              {!autoGenerateImages && <KitchenScene scene={scenes[index]} ingredients={stepIngredients.map((item) => item.name)} />}
+              <div className={styles.stepBody} data-direction={direction}>
               <div className={styles.stepLabel}>
                 STEP {index + 1} / {total}
+                {currentMeta?.heat && <span className={styles.badge}><Flame size={14} /> {currentMeta.heat}</span>}
               </div>
-
-              {!autoGenerateImages && (
-                <div className={styles.stepGuide} aria-hidden="true">
-                  <span className={styles.guideSteam} />
-                  <img src="/mascot/bear_reading.png" alt="" width={92} height={92} />
-                </div>
-              )}
-
-              {(currentMeta?.heat || currentMeta?.seconds) && (
-                <div className={styles.badgeRow}>
-                  {currentMeta?.heat && (
-                    <span className={styles.badge}>
-                      <Flame size={14} /> {currentMeta.heat}
-                    </span>
-                  )}
-                  {currentMeta?.seconds != null && (
-                    <span className={styles.badge}>
-                      <TimerIcon size={14} /> {formatClock(currentMeta.seconds)}
-                    </span>
-                  )}
-                </div>
-              )}
 
               {autoGenerateImages && (
                 <div className={`${styles.imageBox} ${styles.noTap}`}>
@@ -456,29 +407,39 @@ export default function CookingSession({
 
               <p className={styles.stepText}>{steps[index]}</p>
 
+              {stepIngredients.length > 0 && (
+                <ul className={styles.stepIngredients} aria-label={t.kitchen.stepIngredients}>
+                  {stepIngredients.map((item) => (
+                    <li key={item.name}><IngredientIcon name={item.name} size={30} /><span>{item.name}</span><strong>{item.amount}</strong></li>
+                  ))}
+                </ul>
+              )}
+
               {currentMeta?.seconds != null && (
                 <div className={`${styles.timerBox} ${styles.noTap}`}>
-                  <span className={styles.timerClock}>
-                    {formatClock(timerRemaining ?? currentMeta.seconds)}
-                  </span>
-                  <button
-                    className={styles.timerBtn}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTimerRunning((r) => !r);
-                    }}
-                  >
-                    {timerRunning ? <Pause size={16} /> : <Play size={16} />}
-                    {timerRunning ? t.cookingSession.pause : t.cookingSession.startTimer}
-                  </button>
+                  <span className={styles.timerClock}>{formatClock(stepTimer?.left ?? currentMeta.seconds)}</span>
+                  <div className={styles.timerActions}>
+                    {stepTimer?.ringing ? (
+                      <button className={styles.timerBtn} onClick={() => kitchenTimers.remove(index)}><Check size={16} />{t.kitchen.timerStop}</button>
+                    ) : (
+                      <button className={styles.timerBtn} onClick={() => kitchenTimers.toggle(index, currentMeta.seconds!)}>
+                        {stepTimer?.running ? <Pause size={16} /> : <Play size={16} />}
+                        {stepTimer?.running ? t.cookingSession.pause : stepTimer ? t.kitchen.timerResume : t.cookingSession.startTimer}
+                      </button>
+                    )}
+                    {stepTimer && <button className={styles.timerSub} onClick={() => kitchenTimers.extend(index, 60)}>{t.kitchen.timerExtend}</button>}
+                    {stepTimer && !stepTimer.ringing && <button className={styles.timerSub} onClick={() => kitchenTimers.remove(index)}>{t.kitchen.timerReset}</button>}
+                  </div>
                 </div>
               )}
 
-              <div className={styles.tapHint}>{t.cookingSession.tapHint}</div>
+              {currentMeta?.seconds == null && <div className={styles.tapHint}>{t.cookingSession.tapHint}</div>}
               </div>
             </div>
           )}
       </div>
+
+      <TimerDock timers={kitchenTimers.timers} onOpen={goTo} onStop={kitchenTimers.remove} />
 
       <div className={styles.controls}>
         <button className={styles.navBtn} onClick={goPrev} disabled={index === 0 || finished}>

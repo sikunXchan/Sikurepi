@@ -128,7 +128,7 @@ function ShelfItemChip({
       aria-label={item.name}
       data-inventory-item={item.name}
     >
-      <span className={isForgotten ? styles.shelfChipForgottenIconWrap : undefined}>
+      <span className={isForgotten ? styles.shelfChipForgottenIconWrap : styles.shelfChipIconWrap}>
         <div className={isCircle ? styles.shelfChipIconCircle : styles.shelfChipIconSquare}>
           <IngredientIcon name={item.name} size={isCircle ? 26 : 22} />
         </div>
@@ -398,6 +398,8 @@ export default function InventoryPage() {
 
       {!loading && hasIngredients && (
         <div className={styles.fridgeFrame}>
+          <span className={styles.fridgeDoor} aria-hidden="true"><i /></span>
+          <span className={styles.fridgeMist} aria-hidden="true" />
           <div className={styles.fridgeCard}>
             {visibleCategories.map(cat => {
               const items = zoneItems[cat];
@@ -409,7 +411,10 @@ export default function InventoryPage() {
               // 2件目以降は通常チップへ戻し、控えめな印(ドット+振動)だけ残す。
               const spotlightForgotten = forgottenInZone[0];
               const extraForgottenIds = new Set(forgottenInZone.slice(1).map(i => i.id));
-              const normalItems = items.filter(i => i.id !== spotlightForgotten?.id);
+              // 忘れかけている食材は棚の手前(先頭)へ。それ以外の並びは変えない。
+              const normalItems = items
+                .filter(i => i.id !== spotlightForgotten?.id)
+                .sort((a, b) => Number(extraForgottenIds.has(b.id)) - Number(extraForgottenIds.has(a.id)));
               const isSeasoning = cat === '調味料';
               return (
                 <div key={cat} className={`${styles.zoneBand} ${isSeasoning ? styles.zoneSeasoning : ""}`}>
