@@ -258,6 +258,20 @@
   gap: 8px;
 }
 
+/* 画面を開いたときだけ、扉が手前に開いて冷気が流れ出る。操作は待たせない。 */
+.fridgeFrame:has(.fridgeDoor) { perspective: 1300px; }
+.fridgeDoor {
+  position: absolute; z-index: 6; inset: -2px; border-radius: 28px 28px 19px 19px; pointer-events: none; transform-origin: 0 50%; backface-visibility: hidden;
+  background: linear-gradient(100deg, #f4fbfa, #cfe6e4 60%, #bfdad9); box-shadow: inset 0 0 0 3px #fff;
+  animation: fridgeOpen 0.85s 0.12s cubic-bezier(0.5, 0, 0.25, 1) forwards;
+}
+.fridgeDoor i { position: absolute; right: 18px; top: 60px; width: 14px; height: 120px; border-radius: 8px; background: #fff; box-shadow: 0 3px 6px rgba(58, 86, 98, 0.35); }
+@keyframes fridgeOpen { 0% { transform: rotateY(0); } 18% { transform: rotateY(3deg); } 92% { opacity: 1; } 100% { transform: rotateY(-104deg); opacity: 0; visibility: hidden; } }
+.fridgeMist { position: absolute; z-index: 5; left: 0; right: 0; bottom: -14px; height: 150px; pointer-events: none; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0)); animation: fridgeMist 2.1s 0.4s ease-out both; }
+@keyframes fridgeMist { 0% { opacity: 0; transform: scale(0.7, 0.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(46px) scale(1.35, 0.8); } }
+.shelfChipIconWrap { animation: shelfSettle 0.5s 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) backwards; }
+@keyframes shelfSettle { from { transform: translateY(-16px); } }
+
 /* --- 食材チップ --- */
 
 .shelfChip {
@@ -344,6 +358,7 @@
   position: relative;
   display: inline-flex;
   animation: shelfTremble 0.6s ease-in-out infinite;
+  scale: 1.14;
 }
 
 .shelfChipForgottenDot {
@@ -718,3 +733,5 @@
 @media (prefers-reduced-motion: reduce) {
   .itemPreviewCard { animation: none; }
 }
+
+@media (prefers-reduced-motion: reduce) { .fridgeDoor, .fridgeMist { display: none; } .shelfChipIconWrap { animation: none; } }

@@ -26,6 +26,8 @@ import type { RecipeConsiderations } from "@/lib/recipeConsiderations";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { usePremium } from "@/lib/premium/PremiumContext";
 import IngredientIcon from "./IngredientIcon";
+import ChefPromotion from "./kitchen/ChefPromotion";
+import CollectionBook, { type Discovery } from "./kitchen/CollectionBook";
 import RecipeFeedbackPanel from "./RecipeFeedbackPanel";
 import { buildIngredientCollection, STREAK_BADGE_MILESTONES } from "@/lib/ingredientCollection";
 import { shareCookedRecipes } from "@/lib/communityRecipes";
@@ -121,21 +123,23 @@ export default function CookedModal({
   // recordLocalCookingDoneが2回呼ばれ自炊記録が重複する恐れがある。
   // refで同期的にガードし、実行中は問答無用で以降の呼び出しを無視する。
   const submittedRef = useRef(false);
-  // 食材が空から降ってくるアニメーション用に、食材ごとの落ち方(横位置・揺れ・回転・
-  // タイミング)をランダムに1回だけ決めておく。横位置は食材の数だけレーン分けした上で
-  // 少しランダムにずらし、まんべんなく画面上に降ってくるようにする。
-  const [fall] = useState(() =>
-    rawIngredients.map((_, i) => {
-      const lane = rawIngredients.length > 1 ? i / (rawIngredients.length - 1) : 0.5;
-      return {
-        leftPercent: 10 + lane * 80 + (Math.random() - 0.5) * 8,
-        sway: (Math.random() - 0.5) * 50,
-        rotate: (Math.random() - 0.5) * 360,
-        delay: Math.random() * 0.6,
-        duration: 1.6 + Math.random() * 0.7,
-      };
-    })
-  );
+  const [discoveries, setDiscoveries] = useState<Discovery[]>([]);
+  const [promotion, setPromotion] = useState<{ from: number; to: number; totalCooked: number } | null>(null);
+  const [promoting, setPromoting] = useState(false);
+
+  // 完了後の演出は読み終えるまで閉じない。昇格したときは昇格式を挟む。
+  const finishedRef = useRef(false);
+  const finish = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onCompleted?.();
+    onSuccess?.();
+    onClose();
+  };
+  const proceed = () => {
+    if (promotion && !promoting) setPromoting(true);
+    else finish();
+  };
 
   const toggleItem = (name: string) => {
     setSelectedItems((prev) => {
@@ -245,15 +249,15 @@ export default function CookedModal({
         streakDays: updatedStats.streak_days,
         newStreakBadge,
       });
+      setDiscoveries(afterCollection.entries
+        .filter((entry) => entry.unlocked && !previouslyUnlocked.has(entry.key))
+        .map((entry) => ({ key: entry.key, name: entry.displayName, imageUrl: entry.imageUrl })));
+      if (updatedStats.chef_level > beforeStats.chef_level) {
+        setPromotion({ from: beforeStats.chef_level, to: updatedStats.chef_level, totalCooked: updatedStats.total_cooked });
+      }
       setDone(true);
       window.dispatchEvent(new Event("storage-updated"));
       window.dispatchEvent(new Event("stats-updated"));
-      // アニメーションと獲得した図鑑・連続記録の報酬を読み切れる時間を確保する
-      setTimeout(() => {
-        if (onCompleted) onCompleted();
-        if (onSuccess) onSuccess();
-        onClose();
-      }, 4200);
     } catch (e) {
       console.error(e);
       alert(t.cookingSession.cookedError);
@@ -264,7 +268,7 @@ export default function CookedModal({
 
   return (
     <AnimatePresence>
-      <div className={styles.overlay} onClick={onClose}>
+      <div className={styles.overlay} onClick={done ? undefined : onClose}>
         <motion.div
           className={styles.modal}
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
@@ -273,44 +277,8 @@ export default function CookedModal({
           onClick={(e) => e.stopPropagation()}
         >
           {done ? (
-            <div className={styles.doneState} style={{ position: "relative", overflow: "hidden" }}>
-              {rawIngredients.map((item, idx) => (
-                <motion.div
-                  key={idx}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: `${fall[idx]?.leftPercent ?? 50}%`,
-                    marginLeft: -34,
-                    pointerEvents: "none",
-                  }}
-                  initial={{ y: -160, x: 0, opacity: 0, rotate: 0 }}
-                  animate={{
-                    y: 420,
-                    x: [0, fall[idx]?.sway ?? 0, 0],
-                    opacity: [0, 1, 1, 0],
-                    rotate: fall[idx]?.rotate ?? 0,
-                  }}
-                  transition={{
-                    duration: fall[idx]?.duration ?? 2,
-                    delay: 0.2 + (fall[idx]?.delay ?? 0),
-                    ease: "easeIn",
-                    times: [0, 0.12, 0.8, 1],
-                  }}
-                >
-                  <IngredientIcon name={item.name} size={68} />
-                </motion.div>
-              ))}
-              <motion.img
-                src="/mascot/bear_hero.png"
-                alt=""
-                width={132}
-                height={132}
-                className={styles.doneBear}
-                initial={{ scale: 0.3, opacity: 0, rotate: -8 }}
-                animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                transition={{ type: "spring", stiffness: 260, damping: 16 }}
-              />
+            <div className={styles.doneState}>
+              <CollectionBook ingredients={rawIngredients.map((item) => item.name)} discoveries={discoveries} />
               {rescuedIngredients.length > 0 && (
                 <div className={styles.rescuedIcons} aria-label={t.cookingSession.rescuedLabel}>
                   {rescuedIngredients.slice(0, 4).map((item) => (
@@ -355,6 +323,7 @@ export default function CookedModal({
                       : t.cookingSession.communityQueued}</span>
                 </div>
               )}
+              <button type="button" className={styles.finishBtn} onClick={proceed}>{promotion ? t.kitchen.next : t.kitchen.finish}</button>
             </div>
           ) : (
             <>
@@ -487,6 +456,7 @@ export default function CookedModal({
             </>
           )}
         </motion.div>
+        {promoting && promotion && <ChefPromotion {...promotion} onClose={finish} />}
       </div>
     </AnimatePresence>
   );
